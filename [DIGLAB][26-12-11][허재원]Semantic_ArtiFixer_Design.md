@@ -53,8 +53,15 @@ Reality View 흐름: 카메라 6대 사진 → STORM 3D 지도 → 차 밖 시�
 | 채널 | 10 = class 9 one-hot + instance 경계 1 | class: Cityscapes 19종을 9개로 묶음(InfiniCube 부록 B.1 방식). 경계: 붙어 있는 차를 구분 |
 | 변경 없음 | camera ray, opacity 입력 | — |
 
-- 선행 연구 GSFixer: 3DGS 렌더를 고치는 video diffusion 모델. reference 이미지에서 뽑은 DINOv2 feature(이미지 의미 정보)를 조건으로 넣음. 이 입력을 빼면 PSNR 16.72 → 16.48 dB(표 4). reference 이미지의 의미 정보가 보정에 도움이 된다는 근거이지만 차이는 작음
-- 차·사람 같은 class 정보를 reference 이미지 쪽에 넣은 연구는 찾지 못함
+선행 연구
+
+| 연구 | 넣는 것 | 우리와 차이 |
+|---|---|---|
+| InfiniCube, Cosmos-Transfer1 | 생성할 화면의 semantic map (3D 지도에서 렌더) | 3D 지도에서 빠진 물체는 semantic map 에도 없음 |
+| GSFixer (3DGS 렌더 보정) | reference 이미지의 DINOv2·VGGT feature. semantic map 아님 | class 라벨 없음. DINOv2 feature 를 빼면 PSNR 16.72 → 16.48 dB (표 4) |
+| 우리 | reference 이미지의 semantic map | — |
+
+- reference 이미지의 semantic map 을 넣은 연구는 찾지 못함 → 직접 선례 없음, 효과는 학습으로 확인
 
 ### segmentation 모델
 
