@@ -96,14 +96,16 @@ Reality View 흐름: 카메라 6대 사진 → STORM 3D 지도 → 차 밖 시�
 
 - 참고: 논문 S1 은 batch 128 × 15,000 step(H100 128장), GSFixer 는 batch 8 × 10,000 step
 
-ArtiFixer 공개 모델 (HF model card)
+ArtiFixer 학습 순서 (HF model card, 논문 §5.1)
 
-| 학습 단계 | 공개 가중치 | 생성 방식 | 차량 실시간 |
-|---|---|---|---|
-| 1 (S1) | artifixer-s1-1.3b | 영상 구간 전체를 한 번에 보고 생성(bidirectional), 50 step | 불가 |
-| 2 | 공개 안 됨 | 앞 프레임만 보고 이어서 생성(causal, diffusion forcing) | — |
-| 3 (S3) | artifixer-1.3b | causal, 4 step (DMD distillation) | 목표 |
+| 학습 단계 | 출발 모델 | 하는 일 | 결과 (공개 가중치) | 차량 실시간 |
+|---|---|---|---|---|
+| 1 | Wan2.1-1.3B (일반 영상 생성 모델) | 렌더 artifact 보정 학습. 영상 구간 전체를 한 번에 봄(bidirectional), 15,000 iteration | S1 = teacher, 50 step (artifixer-s1-1.3b) | 불가 |
+| 2 | S1 | 앞 프레임만 보고 이어서 생성하도록 변경(causal, diffusion forcing), 5,000 iteration | S2 (공개 안 됨) | — |
+| 3 | S2, teacher S1 | S1 결과를 4 step 으로 내도록 학습(DMD distillation), 2,000 iteration | S3, 4 step (artifixer-1.3b) | 목표 |
 
+- S1·S3 모두 1.3B. distillation 은 모델 크기가 아니라 생성 step 수를 줄임(50 → 4). 같은 장면 실측 S1 285 s, S3 59 s
+- 지금까지 본 ArtiFixer 결과(26-11-30 \~ 26-12-10)는 모두 S3
 - 이번 학습: S1 에 semantic map 을 넣어 효과만 확인
 - 효과가 있으면 2·3단계를 다시 학습해 실시간용 모델 생성 (논문 §5.1: 2단계 5,000 + 3단계 2,000 iteration). 별도 비용
 - 2절 기준 수치는 S3 로 측정. 학습 결과는 같은 1단계 모델인 S1 과 비교
