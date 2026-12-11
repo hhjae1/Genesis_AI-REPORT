@@ -8,6 +8,7 @@
 | 이번 작업 | 1단계용. ArtiFixer 보정 화면에서 주변 차·사람이 빠지지 않도록 reference 이미지의 semantic map 을 같이 입력 |
 | 현재 문제 | 공개 ArtiFixer 보정 후 사람 누락률 42\~84 %, 차 누락률 25\~48 % (2절) |
 | 학습 | 공개 ArtiFixer S1(1.3B) fine-tuning. 예: RTX PRO 6000 27\~40 h·$35\~53, H100 17\~21 h·$50\~62 (5절) |
+| S1 | ArtiFixer 3단계 학습 중 1단계 모델. 실시간 아님 → 이번 학습은 효과 확인용, 실시간용은 2·3단계 추가 학습 필요 (4절) |
 | 결정 필요 | 7절 |
 
 ---
@@ -21,7 +22,7 @@ Reality View 흐름: 카메라 6대 사진 → STORM 3D 지도 → 차 밖 시�
 | 1 | 주변 차·사람이 빠짐없이 제 위치에 보임 (Tesla FSD v14 수준 인식) | 이번 작업 |
 | 2 | Reality View 수준의 사실적인 화질 | 1단계 이후 |
 
-공개 ArtiFixer 를 그대로 돌려 측정(26-12-10). 누락률 = 보여야 하는 물체 중 화면에서 찾을 수 없는 비율
+공개 ArtiFixer 실시간용 모델(S3, 4절 표)을 그대로 돌려 측정(26-12-10). 누락률 = 보여야 하는 물체 중 화면에서 찾을 수 없는 비율
 
 | 클립 | 시점 | 사람 누락률 (렌더 → 보정 후) | 차 누락률 (렌더 → 보정 후) |
 |---|---|---|---|
@@ -83,7 +84,7 @@ Reality View 흐름: 카메라 6대 사진 → STORM 3D 지도 → 차 밖 시�
 
 | 항목 | 내용 |
 |---|---|
-| 시작 가중치 | 공개 ArtiFixer S1 (1.3B, bidirectional) |
+| 시작 가중치 | 공개 ArtiFixer S1 (1.3B) |
 | 학습 범위 | transformer 전체 + adapter. AdamW, lr 1e-5 (논문 §5.1 과 같음) |
 | 데이터 | PhysicalAI-AV train split 400 클립 × 구간 2개. 구간 = 81 frame, 1152×432 |
 | 입력 | 앞 카메라 위치 렌더. 차 밖 시점 렌더와 같은 번짐·구멍을 넣음 |
@@ -94,6 +95,18 @@ Reality View 흐름: 카메라 6대 사진 → STORM 3D 지도 → 차 밖 시�
 | 메모리 | 추정 45\~55 GB → GPU 메모리 80 GB 이상 필요 |
 
 - 참고: 논문 S1 은 batch 128 × 15,000 step(H100 128장), GSFixer 는 batch 8 × 10,000 step
+
+ArtiFixer 공개 모델 (HF model card)
+
+| 학습 단계 | 공개 가중치 | 생성 방식 | 차량 실시간 |
+|---|---|---|---|
+| 1 (S1) | artifixer-s1-1.3b | 영상 구간 전체를 한 번에 보고 생성(bidirectional), 50 step | 불가 |
+| 2 | 공개 안 됨 | 앞 프레임만 보고 이어서 생성(causal, diffusion forcing) | — |
+| 3 (S3) | artifixer-1.3b | causal, 4 step (DMD distillation) | 목표 |
+
+- 이번 학습: S1 에 semantic map 을 넣어 효과만 확인
+- 효과가 있으면 2·3단계를 다시 학습해 실시간용 모델 생성 (논문 §5.1: 2단계 5,000 + 3단계 2,000 iteration). 별도 비용
+- 2절 기준 수치는 S3 로 측정. 학습 결과는 같은 1단계 모델인 S1 과 비교
 
 ---
 
