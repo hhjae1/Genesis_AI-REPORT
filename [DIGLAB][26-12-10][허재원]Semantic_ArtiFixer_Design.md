@@ -66,7 +66,7 @@ Reality View 흐름: 카메라 6대 사진 → STORM 3D 지도 → 차 밖 시�
 - camera ray·opacity 입력은 변경 없음
 - class 9종 (Cityscapes 19종을 InfiniCube 부록 B.1 방식으로 묶음): road / sidewalk / building (building·wall·fence) / pole / sign (traffic light·traffic sign) / vegetation (vegetation·terrain) / **person (person·rider·motorcycle·bicycle)** / **vehicle (car·truck·bus·train)** / sky. 사람과 차는 다른 채널, 같은 채널 안의 종류(car·truck·bus 등)는 구분 안 함
 
-reference 12장 구성 (학습·평가 공통)
+#### reference 12장 구성 (학습·평가 공통)
 
 | 항목 | 규칙 |
 |---|---|
@@ -76,7 +76,7 @@ reference 12장 구성 (학습·평가 공통)
 | 동적 물체 | 시각 정보 입력은 없음 (PRoPE는 카메라 위치·내부 파라미터만 반영). 움직인 사람·차는 reference에 다른 위치로 찍혀 있어 모델이 위치를 옮겨야 함 → 가능 여부는 학습으로 확인 |
 | 학습·추론 차이 | 대상 구간의 뒤쪽(미래) 사진도 reference에 포함. 공개 ArtiFixer 추론 기본(evenly spaced)과 같은 규칙이라 공개 모델과의 비교는 같은 조건. 차량 실시간 사용에서는 과거 사진만 가능 → 차량 적용 전 과거 사진만 쓰는 규칙으로 재평가 필요 |
 
-입력 열화(번짐·구멍) 생성: 학습 데이터 생성 코드 `d1_gen.py`
+#### 입력 열화(번짐·구멍) 생성: 학습 데이터 생성 코드 `d1_gen.py`
 
 1. 3D 지도: 대상 frame까지 최근 1.5 s (4시점) 카메라 사진으로 STORM 지도 생성. 앞 카메라 사진도 들어가므로 앞 카메라 위치를 바로 렌더하면 정답과 거의 같음
 2. 옆 왕복 (Difix3D+ §4.1 cycle 방식): 옆 2·4·6 m (구간마다 무작위) 궤적으로 렌더 → 그 렌더로 두 번째 3D 지도 생성 → 앞 카메라 위치 렌더. 번짐·늘어짐·움직이는 사람 빠짐이 생김
@@ -103,7 +103,7 @@ reference 12장 구성 (학습·평가 공통)
 > 2절과 같은 판정 (높이 40 px 이상·40 m 이내 물체, box 영역의 15% 이상을 물체로 분류하면 검출). RTMDet은 서버 환경(mmdet)에서만 실행해 아직 측정하지 않음 → 서버 smoke 단계에서 같은 판정으로 측정
 
 - 밤 클립 reference 사진에서 하늘 일부를 vegetation으로 분류함
-- 평가의 자기참조: 2절 판별기와 입력 생성이 같은 SegFormer-B0 → 학습 모델이 B0가 잘 잡는 모양만 만들어도 누락률이 내려갈 수 있음. 최종 평가에는 입력과 다른 판별기 1종(COCO 학습 instance 모델)과 결과 그림 확인을 함께 씀 (6절)
+- 평가의 자기참조: 2절 판별기와 입력 생성이 같은 SegFormer-B0 → 학습 모델이 B0가 잘 잡는 모양만 만들어도 누락률이 내려갈 수 있음. 최종 평가에는 입력 모델과 구조·학습 데이터가 모두 다른 평가 전용 판별기 Mask2Former Swin-L (Mapillary Vistas panoptic, HF `facebook/mask2former-swin-large-mapillary-vistas-panoptic`)과 결과 그림 확인을 함께 씀 (6절). 입력의 instance 경계용 RTMDet-Ins-tiny (COCO)는 판별에 쓰지 않음. 이 판별기의 실제 사진 기준 검출률은 평가 단계에서 2절과 같은 판정으로 측정
 - 차량 추론 비용: latency 미측정. 파라미터 합 58.2M (SegFormer-B0 3.8M + RTMDet-Ins-tiny 5.6M + adapter 48.8M). 차량 인지 모델 출력을 대신 쓸 수 있는지는 미검토
 - 라이선스: SegFormer 가중치와 Cityscapes는 비상업 → 제품화 시 교체 필요
 
@@ -141,7 +141,7 @@ reference 12장 구성 (학습·평가 공통)
 | 초기 가중치 | 공개 S3 (현재 차량용 4 step 모델) | 공개 S1 (teacher, 50 step) |
 | 학습 방식 | 공식 S3 추론 경로(KV cache, chunk 28 frame × 3, attention window 21 latent frame)를 학습 모드로 실행해 81 frame 전체를 4 step으로 생성하고 정답과 비교. 공식 DMD 학습 코드(`trainers/dmd.py`)의 Self-Forcing rollout 사용 | 노이즈가 추가된 latent에서 velocity를 1회 예측해 학습 (flow matching, 공식 학습 코드) |
 | 역전파 범위 | 4 step 중 chunk 공통으로 무작위 1 step(exit step)만 gradient, 앞 step은 no_grad. chunk 사이 K/V gradient 유지 (공식 기본). block마다 gradient checkpointing | 1회 예측 전체. block마다 gradient checkpointing |
-| loss | latent L2 (81 frame 전체) + 픽셀 L2·LPIPS·Gram (무작위 latent 1 frame = 4 frame만 VAE decode, Gram은 학습 20% 이후). 가중치 1:1:1:1 (Difix3D+ `train_difix.py` 기본값) | flow matching MSE |
+| loss | latent L2 (81 frame 전체) + 픽셀 L2·LPIPS·Gram (무작위 latent 1 frame = 4 frame만 VAE decode, Gram은 학습 20% 이후). 가중치 = latent L2 1 + 픽셀 L2·LPIPS·Gram 1:1:1 (픽셀 3항은 Difix3D+ `train_difix.py` 기본값) | flow matching MSE |
 | 시간 일관성 | 픽셀 loss가 4 frame에만 걸려 frame 간 깜빡임·oversmoothing 위험 → latent L2를 81 frame 전체에 걸고, validation에서 4 step 영상을 frame 순서대로 확인 | 공식 학습과 같음 |
 | 생성 방식 | 앞 frame만 참조, 28 frame씩 4 step (차량과 같음) | 81 frame 동시, 50 step |
 | 비교 기준 (baseline) | 공개 S3. 동일 평가 파이프라인에서 같은 설정(4 step, 시드 42)으로 재추론 (2절 수치와 평가 코드 차이를 없애기 위함). DMD 모델이라 CFG 없음 | 공개 S1 (정량 누락률 미측정). 평가 단계에서 공개 S1과 학습 모델을 같은 설정(50 step, CFG 1, 시드 42)으로 함께 측정. 공식 기본 CFG 5는 고정 문장 조건을 증폭해 다른 거리를 그려서 CFG 1 사용 (26-12-10 확인) |
@@ -156,18 +156,21 @@ reference 12장 구성 (학습·평가 공통)
 - ②는 50 step teacher(S1)에서 효과가 나와도 2·3단계(causal·4 step 증류)에서 효과가 유지되는지 차량용 모델에서 다시 확인해야 함
 - 추천: ① (목표가 차량용 화면). 4 step 생성 품질이 크게 저하되면 ②로 전환
 
-로컬 실측 (26-12-11, RTX 5070 Ti 16 GB). 81 frame·1152×432는 ①·② 모두 16 GB를 넘어, chunk 수와 화면 크기를 나눠 측정
+#### 로컬 실측 (26-12-11, RTX 5070 Ti 16 GB)
+
+81 frame·1152×432는 ①·② 모두 16 GB를 넘어, chunk 수와 화면 크기를 나눠 측정
 
 | 조건 | ② 표본당 | ① 표본당 | ① / ② |
 |---|---:|---:|---:|
-| 25 frame (chunk 1개), 1152×432 | 13.6 s | 18.9 s (rollout·역전파 16.8 s + 픽셀 loss 2.2 s) | 1.39 |
-| 81 frame (chunk 3개), 512×192 | 5.4 s | 7.5 s | 1.37 |
+| 25 frame (chunk 1개), 1152×432 | 13.60 s | 18.94 s (rollout·역전파 16.77 s + 픽셀 loss 2.17 s) | 1.39 |
+| 81 frame (chunk 3개), 512×192 | 5.42 s | 7.45 s | 1.37 |
 
 > 무작위 가중치, bf16, weight gradient는 계산 후 버림 (optimizer 없음). ① 시간 = exit step 1\~4 평균. 원 해상도 픽셀 loss는 VAE decode 단독으로 16 GB를 넘어, 640×240·512×192 측정값을 화소 수에 비례해 늘린 값. 더하기 확인 (25 frame, 512×192): 픽셀 loss 켬 3.2 s ≈ 끔 2.8 s + 픽셀 loss 단독 0.37 s. 실제 공개 S3 가중치로 다시 잰 표본은 시간·메모리 같음, adapter gradient 0이 아님 (1.3e-2\~1.0)
 
-> 메모리 추정: 로컬 최대 메모리 (① 25 frame 원 해상도 13.3 GB, 81 frame 512×192 픽셀 loss 끔 12.1 GB·켬 13.4 GB, VAE decode 단독 6.8 GB)를 화소 수에 비례해 늘린 뒤, bf16 가중치 3.5 GB 대신 fp32 가중치·gradient·AdamW 27.6 GB (16 B/param)를 더함. 서버는 fp32 가중치라 activation이 커질 수 있어 상단 +15%
+> 메모리 추정: 로컬 최대 메모리 (① 25 frame 원 해상도 13.3 GB, 81 frame 512×192 픽셀 loss 끔 12.1 GB·켬 13.4 GB, VAE decode 단독 6.8 GB)를 화소 수에 비례해 늘린 뒤, bf16 가중치 3.5 GB 대신 fp32 가중치·gradient·AdamW 27.6 GB (16 B/param)를 더함. 서버 학습은 mixed precision (fp32 master weight + bf16 autocast)이라 activation dtype은 로컬 실측과 같음. autocast의 bf16 가중치 사본 (약 3.5 GB)은 rollout 동안만 있고 최대 메모리 시점 (픽셀 loss의 VAE decode) 전에 해제됨 (코드 확인). 상단 +15%는 화소 수 비례 외삽 오차 여유
 
-- 실제 S3 출력의 loss 항별 크기 (81 frame, 512×192, 표본 4개): latent L2 0.18\~0.33, 픽셀 L2 0.04\~0.07, LPIPS 0.50\~0.66, Gram 4.9\~13.3. Gram이 합의 약 90%. Difix3D+ 기본값 (가중치 1:1:1, crop 400, 학습 20% 이후 Gram)과 같은 구성이라 그대로 두고, validation에서 항별 loss를 함께 기록
+- 실제 S3 출력의 loss 항별 크기 (81 frame, 512×192, 표본 4개): latent L2 0.18\~0.33, 픽셀 L2 0.04\~0.07, LPIPS 0.50\~0.66, Gram 4.9\~13.3. Gram이 합의 약 90%. 픽셀 3항 가중치 1:1:1·Gram crop 400·학습 20% 이후 Gram은 Difix3D+ 기본값과 같아 그대로 둠. 학습 기록 (`log.jsonl`)에 표본별 항별 loss, validation에 latent L2·PSNR·LPIPS 기록
+- Gram 대응 기준: Gram은 300 step (1,500 × 20%)부터 켜짐. 켜기 전 마지막 학습 상태 (250 step)를 `state_pregram.pt`로 따로 보관 (코드 반영). Gram을 켠 뒤 첫 validation (500 step)에서 4 step 출력이 성공 기준의 화질 조건 (공개 S3 대비 PSNR 하락 0.3 dB 이내, LPIPS 악화 없음)을 벗어나고 250 step에서는 지켰으면, Gram 가중치를 0.1로 낮춰 250 step 보관본에서 다시 학습 (추가 250 step, 학습 시간의 약 17%, 예산 상한 안)
 
 ### 4.3 학습 설정
 
@@ -180,7 +183,7 @@ reference 12장 구성 (학습·평가 공통)
 | 입력 / 정답 | 앞 카메라 위치 렌더 (3.1 열화 적용) / 실제 앞 카메라 사진 | |
 | batch × step | 4 × 1,500 = 6,000 sample (gradient accumulation 4, sample당 시간 같음) | ControlNet Fig. 4: zero-init 조건은 학습 중 어느 시점에 갑자기 반영됨(예: 6,133 step). step 수를 늘려 반영 전에 끝날 위험을 줄임. 1,500 step에서도 반영 안 될 수 있음 → validation의 sem 있음/없음 차이로 확인 |
 | semantic map dropout | 10% (sample마다 semantic map만 제거) | InstructPix2Pix §3.2.1 condition dropout. 같은 모델로 sem 있음/없음 비교 가능 |
-| validation | 학습에 미포함된 16개 장면, 250 step마다 (7회) | 기존 125 step × 750 step과 같은 횟수 |
+| validation | 학습에 미포함된 16개 장면, 250 step마다 (step 0 포함 7회) | 기존 125 step × 750 step과 같은 횟수 |
 | 평가 | 2절 장면 8개. 공개 모델 + 학습 모델(sem 있음) + 학습 모델(sem 없음) = 3회 | |
 | 학습 메모리 (추정) | ① 78\~90 GB, ② 40\~46 GB | 4.2 로컬 실측에서 외삽 |
 
@@ -205,10 +208,11 @@ vast.ai 26-12-11 23:01 조회 최저가, GPU 1장
 > 예상 시간 = 설치 1.5 h + GPU 작업 ÷ 속도. H100 SXM 기준 GPU 작업: ② = 데이터 생성 4.3\~6.3 h (400 클립 3\~5 h + 667 클립 추가분 1.3 h) + 학습 10\~12 h + validation 1 h + 평가 1.25 h (3회) = 16.6\~20.6 h. ① = 데이터 생성 같음 + 학습 13.7\~16.7 h (4.2 실측 비율) + validation 0.2 h (4 step, RTX 4090 추론 시간 비 59/285) + 평가 0.75 h (3회) = 19.0\~23.9 h. 속도는 bf16 이론 연산량 (TFLOPS) 기준 추정. 조회 조건 = 대여 스크립트 조건 (디스크 450 GB, RAM 64 GB, 내려받기 500 Mbps 이상 등)
 
 - 메모리: ① 추정 78\~90 GB → 80 GB GPU (H100 SXM·A100) 제외. ② 추정 40\~46 GB → 80 GB GPU 가능
+- 서버 디스크 (450 GB, ①): 학습 장면 약 183 GB (장면당 137 MB × 1,334, PNG 크기 실측) + 받은 원본 최대 36 GB (대기 80 클립 × 450 MB, 장면 생성 후 삭제) + 학습 상태 최대 62 GB (`state.pt` 1개를 125 step마다 덮어씀, 쓰는 동안 2개 + Gram 켜기 전 보관본 1개, 각 20.7 GB) + 내보낸 가중치 14 GB (시험 학습·500·1,000·1,500 step, 각 3.5 GB) = 약 295 GB. 남는 약 155 GB에 설치 환경·모델 가중치 (미측정)
 - 제외: H200 SXM·H100 PCIe·RTX PRO 6000 Server·A100 PCIe는 같은 계열보다 비싸거나 느림. 메모리 48 GB 이하 GPU는 메모리 부족. 단가는 조회 시점마다 바뀜 (H100 SXM 최저가 같은 날 22:12 $1.73 → 23:01 $3.81)
 - 예산 상한: 대여 스크립트가 반납 시간 (TIMER_H), 서버 시험 학습 속도로 계산한 학습 예상 시간 상한 (TRAIN_MAX_H), 최고 단가 (MAXDPH)를 넘으면 본 학습 전에 중단·반납. 서버 시험 학습에서 실제 메모리·속도를 다시 측정. 값은 6절 7번
 - 일정: ① 학습 코드 작성·로컬 실측 완료 (26-12-11). 남은 작업 = 서버 스크립트에 ① 학습 단계·4 step 평가 경로 연결, 대여 스크립트 기본값 (GPU·상한·validation 250 step·dropout) 수정, 약 1일 (추정)
-- vast.ai 위험: on-demand 대여 (입찰 대여와 달리 선점 없음). 데이터는 서버가 HF에서 직접 받음 (로컬 업로드 약 0.94 GB). 학습 상태 (약 20 GB)는 125 step마다 서버 디스크에만 저장 → 호스트 장애 대비로 500 step마다 내보낸 가중치를 로컬로 복사하는 단계 추가 제안
+- vast.ai 위험: on-demand 대여 (입찰 대여와 달리 선점 없음). 데이터는 서버가 HF에서 직접 받음 (로컬 업로드 약 0.94 GB). 학습 상태 (20.7 GB)는 서버 디스크에만 저장 → 호스트 장애 대비로 500 step마다 내보낸 가중치를 로컬로 복사하는 단계 추가 제안
 
 ---
 
@@ -235,6 +239,6 @@ vast.ai 26-12-11 23:01 조회 최저가, GPU 1장
 | 오생성 (2절 정의) | 증가 없음 |
 | 화질 (앞 카메라 위치) | PSNR 하락 0.3 dB 이내, LPIPS 악화 없음 |
 | semantic map을 끈 같은 모델 대비 | 누락률이 더 낮음 |
-| 판별기 교차 확인 | SegFormer-B0 외 판별기(COCO instance segmentation 모델)에서도 같은 방향 |
+| 판별기 교차 확인 | 평가 전용 Mask2Former Swin-L (Mapillary Vistas panoptic, 입력용 SegFormer-B0·RTMDet-Ins-tiny와 구조·학습 데이터 다름)에서도 같은 방향 |
 
 - 이번 학습은 semantic map 효과의 1차 확인(PoC). 기준을 넘어도 앞 카메라 위치 사람 누락률은 32\~74% 수준이라 1단계 목표(Tesla FSD v14 수준 인식) 완료가 아님
