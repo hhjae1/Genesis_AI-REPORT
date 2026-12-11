@@ -1,186 +1,240 @@
-# Reality View — ArtiFixer 에 semantic map 추가: 설계와 학습 계획
+# Reality View — ArtiFixer에 semantic map 추가: 설계와 학습 계획
 
 ## 1. 개요
 
-| 항목 |  |
+| 항목 | 내용 |
 |---|---|
-| 목표 | 1단계: Tesla FSD v14 수준으로 주변 물체가 확실히 인식되어 보이는 화면. 2단계: Reality View 수준 화질 |
-| 이번 작업 | 1단계용. ArtiFixer 보정 화면에서 주변 차·사람이 빠지지 않도록 reference 이미지의 semantic map 을 같이 입력 |
-| 현재 문제 | 공개 ArtiFixer 보정 후 사람 누락률 42\~84 %, 차 누락률 25\~48 % (2절) |
-| 학습 방식 | 두 가지 (4절). ① S3 에서 시작: 차량용 모델이 바로 나옴, 코드 새로 필요 (추천). ② S1 에서 시작: 코드 준비됨, 차량용은 2·3단계 추가 학습 필요 |
-| 비용 예 (H100) | ① 26\~56 h·$78\~168 (실측 전, 범위 넓음), ② 17\~21 h·$50\~62 (5절) |
-| 표기 | S1 = ArtiFixer 학습 1단계 teacher (50 step, 차량 실시간 불가). S3 = 지금 쓰는 차량용 4 step 모델 (4.1) |
-| 결정 필요 | 7절 |
+| 이번 작업 | 1단계(주변 물체 인식) PoC. reference 이미지 12장의 semantic map을 ArtiFixer에 추가 입력해 보정 화면의 사람·차 누락이 줄어드는지 확인 |
+| 현재 문제 | 공개 S3 보정 후 앞 카메라 위치 사람 누락률 낮 42%·밤 84%, 차 누락률 낮 25%·밤 42% (2절) |
+| 학습 방식 | ① S3에서 시작 (추천): 차량용 모델을 바로 확보, 학습 코드 작성·로컬 실측 완료. ② S1에서 시작: 코드 준비됨, 차량용은 2·3단계 추가 학습 필요 (4.2) |
+| 예상 시간·비용 | ① H200 NVL 20\~30 h · $71\~103 (메모리 추정 78\~90 GB → 94 GB 이상 GPU 필요). ② RTX PRO 6000 29\~43 h · $39\~57 (5절) |
+| 표기 | S1 = ArtiFixer 1단계 teacher (50 step, `artifixer-s1-1.3b`). S3 = 3단계 증류 모델 (4 step, 현재 차량용, `artifixer-1.3b`). 공개 = NVIDIA 공개 가중치 그대로. 학습 모델 = 이번에 semantic map을 추가해 학습한 모델 |
+| 결정 필요 | 6절 |
 
 ---
 
-## 2. 목표와 현재 문제
+## 2. 문제 정의
 
-Reality View 흐름: 카메라 6대 사진 → STORM 3D 지도 → 차 밖 시점 렌더 → ArtiFixer 보정(reference 이미지 12장 참고)
+Reality View 흐름: 카메라 6대 사진 → STORM 3D 지도 → 차 밖 시점 렌더 → ArtiFixer 보정 (reference 이미지 12장 참고)
 
 | 단계 | 목표 | 상태 |
 |---|---|---|
-| 1 | 주변 차·사람이 빠짐없이 제 위치에 보임 (Tesla FSD v14 수준 인식) | 이번 작업 |
+| 1 | 주변 차·사람이 빠짐없이 제 위치에 보임 (Tesla FSD v14 수준 인식) | 이번 작업 = 1단계 PoC |
 | 2 | Reality View 수준의 사실적인 화질 | 1단계 이후 |
 
-공개 ArtiFixer 차량용 모델(S3, 4.1)을 그대로 돌려 측정(26-12-10). 누락률 = 보여야 하는 물체 중 화면에서 찾을 수 없는 비율
+공개 S3를 추가 학습 없이 추론해 측정 (26-12-10, RTX 4090, 클립 2개 × 시점 4개 = 장면 8개, 장면당 81 frame). 누락률 = 보여야 하는 물체 중 보정 화면에서 미검출된 비율
 
-| 클립 | 시점 | 사람 누락률 (렌더 → 보정 후) | 차 누락률 (렌더 → 보정 후) |
-|---|---|---|---|
-| 55ed3f9f 낮 | 앞 카메라 위치 | 40 → 42 % | 43 → 25 % |
-| | 차 뒤 | 66 → 66 % | 60 → 39 % |
-| e39fe4a3 밤 | 앞 카메라 위치 | 50 → 84 % | 21 → 42 % |
-| | 차 뒤 | 82 → 76 % | 44 → 48 % |
+| 클립 | 시점 | 사람 (frame 합) | 사람 누락률 (렌더 → 보정 후) | 차 (frame 합) | 차 누락률 (렌더 → 보정 후) |
+|---|---|---:|---|---:|---|
+| 55ed3f9f 낮 | 앞 카메라 위치 (정답 있음) | 62 | 40 → 42% | 602 | 43 → 25% |
+| | 차 뒤 | 53 | 66 → 66% | 997 | 60 → 39% |
+| | 옆 | 34 | 85 → 100% | 413 | 59 → 31% |
+| | 위 | 7 | 14 → 100% | 1,662 | 61 → 68% |
+| e39fe4a3 밤 | 앞 카메라 위치 (정답 있음) | 238 | 50 → 84% | 158 | 21 → 42% |
+| | 차 뒤 | 424 | 82 → 76% | 126 | 44 → 48% |
+| | 옆 | 301 | 82 → 66% | 138 | 5 → 7% |
+| | 위 | 10 | 100 → 90% | 427 | 78 → 70% |
 
-```보여야 하는 물체 = 3D box + LiDAR 로 판정(높이 40 px 이상, 40 m 안). 찾을 수 없음 = SegFormer 가 물체 화소를 15 % 미만으로 찾음. 실제 사진에서의 오검출 0~5 %```
+> 보여야 하는 물체 = 3D box + LiDAR로 판정 (투영 높이 40 px 이상, 자차 40 m 이내). 미검출 = box 영역에서 SegFormer-B0가 물체(사람·차·자전거·오토바이)로 분류한 픽셀이 15% 미만. 판별 기저 오차(실제 앞 카메라 사진의 미검출률): 낮 사람 0% (0/65)·차 0% (0/624), 밤 사람 5% (12/248)·차 5% (8/164). 앞 카메라 위치는 정답 사진이 reference에 그대로 들어간 3 frame을 빼고 셈(3.1). 옆·위 시점은 실제 사진이 없어 판별 정확도 미검증, 위 시점 사람은 7·10명뿐
+>
+> 오생성 = 3D box·입력 렌더의 같은 종류 영역·자차와 30% 미만 겹치는 사람·차 영역(600 px 이상), frame당 개수. 앞 카메라 위치(정답 사진 기준) 공개 S3: 사람 0.00\~0.01, 차 0.01\~0.10
 
-- 렌더 단계 누락 원인: 움직이는 차·사람이 3D 지도에 없음
-- 보정 후: 낮에는 차를 일부 복원하고 사람은 복원 못 함. 밤에는 사람·차를 더 지움
-- reference 이미지(실제 카메라 사진)에는 이 차·사람이 찍혀 있음. 하지만 어디가 차·사람인지 알려 주는 입력이 없음 → semantic map 으로 알려 줌
-- 앞 카메라 위치는 실제 사진이 있어 정답으로 학습 가능. 여기서도 같은 누락이 나오므로 학습으로 개선 가능
+- 렌더 단계 누락 원인: 움직이는 차·사람이 3D 지도(최근 1.5 s 사진으로 만듦)에 없음
+- 보정 후: 낮에는 차 누락률이 앞·뒤·옆에서 18\~28%p 줄지만 사람은 복원되지 않음. 밤에는 렌더에 보이던 사람·차까지 지워져 누락률이 악화됨 (앞 카메라 위치 사람 50 → 84%)
+- 지워진 사람은 주로 움직이는 보행자 (결과 그림 확인). reference 이미지(실제 사진)에는 찍혀 있으나 다른 시각의 위치이고, 물체 위치를 명시해 주는 입력이 없음 → semantic map을 조건으로 추가
+- 앞 카메라 위치는 정답 사진이 있어 학습 가능. 이 시점에서도 같은 누락이 발생하므로 학습 신호가 있음
 
 ---
 
 ## 3. 설계
 
+### 3.1 semantic map 입력 구조
+
 ![](images_jw/rv_sem_design.png)
 
-```ArtiFixer 논문 Fig. 3 기준. 분홍 = 추가, 흐린 부분 = 변경 없음```
+> ArtiFixer 논문 Fig. 3 기준. 분홍 테두리 = 추가한 부분, 초록 테두리 = semantic map이 더해진 reference token의 경로, 흐린 부분 = 구조 변경 없음 (학습 시에는 transformer 전체를 fine-tuning)
 
 | 항목 | 선택 | 이유 |
 |---|---|---|
-| 입력 위치 | reference 이미지 쪽 | 렌더 쪽 semantic map 은 3D 지도로 만들어서 빠진 물체가 똑같이 빠짐. reference 이미지는 실제 사진이라 물체가 있음 |
-| 결합 방식 | patch_embedding 직후 reference token 에 더함 | S1·S3 가중치를 그대로 로드 가능. 추가 연산은 reference 이미지가 바뀔 때 1번 |
-| adapter | Wan-Fun SimpleAdapter + zero-init Linear, 48.8M | zero-init 이라 학습 시작 시 출력이 출발 모델과 동일(ControlNet §3.1) |
-| 채널 | 10 = class 9 one-hot + instance 경계 1 | class: Cityscapes 19종을 9개로 묶음(InfiniCube 부록 B.1 방식). 경계: 붙어 있는 차를 구분 |
-| 변경 없음 | camera ray, opacity 입력 | — |
+| 입력 위치 | reference 이미지 쪽 | 렌더 쪽 semantic map은 3D 지도에서 만들어 빠진 물체가 똑같이 빠짐. reference 이미지는 실제 사진이라 물체가 있음 |
+| 결합 위치 | reference 이미지의 patch_embedding 출력에 더함 → PRoPE(카메라 위치 반영) → cross-attention의 K/V | 기존 가중치 키가 바뀌지 않아 S1·S3 가중치를 그대로 로드. 추가 연산은 reference 이미지가 갱신될 때 1회. 렌더 쪽 token은 그대로 |
+| adapter | Wan-Fun SimpleAdapter + zero-init Linear (그림의 SimpleAdapter), 48.8M | zero-init이라 학습 시작 시 출력이 초기 모델과 같음 (ControlNet §3.1) |
+| adapter 구조 | PixelUnshuffle 8 → Conv 2×2 stride 2 → ResBlock 1 → Linear. reference 12장을 이미지마다 2D로 따로 처리 (시간 축 conv 없음) | 1152×432 → 72×27 = reference token 격자 (VAE 8배 × patch 2). PixelUnshuffle은 16×16 픽셀을 모두 채널로 옮겨 얇은 경계도 버려지지 않음 |
+| adapter 크기 | 48.8M 중 87% (42.5M)가 ResBlock (3×3 conv 2개, 1536 채널) | Wan-Fun 기본 구조 그대로, 크기를 줄인 비교는 안 함. 과적합은 validation loss로 확인 |
+| 채널 | 10 = class 9 one-hot + instance 경계 1 | 경계 = RTMDet mask의 instance 경계를 3×3 확장 (1152×432에서 약 3 px). 인접·겹친 차량 instance 구분용 |
 
-선행 연구
+- camera ray·opacity 입력은 변경 없음
+- class 9종 (Cityscapes 19종을 InfiniCube 부록 B.1 방식으로 묶음): road / sidewalk / building (building·wall·fence) / pole / sign (traffic light·traffic sign) / vegetation (vegetation·terrain) / **person (person·rider·motorcycle·bicycle)** / **vehicle (car·truck·bus·train)** / sky. 사람과 차는 다른 채널, 같은 채널 안의 종류(car·truck·bus 등)는 구분 안 함
 
-| 연구 | 넣는 것 | 우리와 차이 |
-|---|---|---|
-| InfiniCube, Cosmos-Transfer1 | 생성할 화면의 semantic map (3D 지도에서 렌더) | 3D 지도에서 빠진 물체는 semantic map 에도 없음 |
-| GSFixer (3DGS 렌더 보정) | reference 이미지의 DINOv2·VGGT feature. semantic map 아님 | class 라벨 없음. DINOv2 feature 를 빼면 PSNR 16.72 → 16.48 dB (표 4) |
-| 우리 | reference 이미지의 semantic map | — |
+reference 12장 구성 (학습·평가 공통)
 
-- DINOv2 feature: 사진을 작은 patch 로 나눠 patch 마다 숫자 벡터로 바꾼 것. 라벨 없이 대량의 사진으로 학습한 이미지 모델(Meta)의 출력. 비슷하게 생긴 물체는 비슷한 벡터가 되지만 '차'·'사람' 같은 class 이름은 없음
-- VGGT feature: 여러 장의 사진에서 카메라 위치·깊이·3D 점을 추정하는 모델(Meta·Oxford)의 중간 출력. 3D 형상 정보
-- reference 이미지의 semantic map 을 넣은 연구는 찾지 못함 → 직접 선례 없음, 효과는 학습으로 확인
+| 항목 | 규칙 |
+|---|---|
+| 카메라·장 수 | 앞 광각 4, 앞 망원 2, 왼쪽 2, 오른쪽 2, 왼쪽 뒤 1, 오른쪽 뒤 1 |
+| 시각 | 대상 81 frame (8.1 s, 10 Hz)과 그 앞 1.5 s를 합친 구간에 고르게. 뒤쪽 2대는 마지막 frame. 대상 frame에서 가장 가까운 앞 광각 사진까지 최대 1.6 s |
+| 정답 사진 포함 (leakage) | 앞 광각·망원 사진과 같은 시각의 대상 frame은 정답이 reference에 그대로 있음: 81 frame 중 3 frame. 학습에서는 빼지 않고 기록만 함 (실제 사용에서도 가장 최근 앞 사진을 옮겨 쓰는 것이 목표). 평가 누락률에서는 제외. 인접 frame도 내용이 비슷해 복사로 맞출 수 있는 frame은 더 많을 수 있음 (미측정) → 복사만 배웠는지는 정답 없는 시점(차 뒤·옆·위) 평가로 확인 |
+| 동적 물체 | 시각 정보 입력은 없음 (PRoPE는 카메라 위치·내부 파라미터만 반영). 움직인 사람·차는 reference에 다른 위치로 찍혀 있어 모델이 위치를 옮겨야 함 → 가능 여부는 학습으로 확인 |
+| 학습·추론 차이 | 대상 구간의 뒤쪽(미래) 사진도 reference에 포함. 공개 ArtiFixer 추론 기본(evenly spaced)과 같은 규칙이라 공개 모델과의 비교는 같은 조건. 차량 실시간 사용에서는 과거 사진만 가능 → 차량 적용 전 과거 사진만 쓰는 규칙으로 재평가 필요 |
 
-### segmentation 모델
+입력 열화(번짐·구멍) 생성: 학습 데이터 생성 코드 `d1_gen.py`
 
-조건: 차량 칩에서 ArtiFixer 와 함께 실행. 필요 처리량 최대 초당 약 4장
+1. 3D 지도: 대상 frame까지 최근 1.5 s (4시점) 카메라 사진으로 STORM 지도 생성. 앞 카메라 사진도 들어가므로 앞 카메라 위치를 바로 렌더하면 정답과 거의 같음
+2. 옆 왕복 (Difix3D+ §4.1 cycle 방식): 옆 2·4·6 m (구간마다 무작위) 궤적으로 렌더 → 그 렌더로 두 번째 3D 지도 생성 → 앞 카메라 위치 렌더. 번짐·늘어짐·움직이는 사람 빠짐이 생김
+3. 구멍: 같은 시각 실제 사용 시점(차 뒤·옆·위 중 무작위) 렌더의 빈 영역(opacity < 0.1) 모양을 그대로 씌움 (테두리 16 px 부드럽게). 그 영역은 렌더·opacity 모두 0 → opacity 입력에도 반영
+4. 앞 카메라 시선: 보닛·고정 모자이크가 정답에 안 보이도록 클립마다 위로 올림 (9.5° 넘는 클립은 제외)
+
+- 실제 사용 렌더와 비교 (클립 12개): 반투명 영역 비율은 12개 모두 실제 범위 안, 빈 영역 비율은 5개에서 학습 쪽이 많음
+
+### 3.2 segmentation 모델
+
+조건: 차량 칩에서 ArtiFixer와 함께 실행. 필요 처리량: reference 12장이 chunk (28 frame = 2.8 s)마다 바뀌면 최대 초당 약 4장 (12장 / 2.8 s)
 
 | 용도 | 선택 | 파라미터 | 성능 | 제외한 후보 |
 |---|---|---|---|---|
-| class | SegFormer-B0 | 3.8M | Cityscapes mIoU 76.2 % | SegFormer-B5: mIoU 82.4 %, 84.7M(22배) |
-| instance | RTMDet-Ins-tiny | 5.6M | COCO mask AP 35.4 | YOLO26-N-Seg(AGPL), RF-DETR-Seg-N(33.6M), Mask2Former(비상업 가중치) |
+| class | SegFormer-B0 | 3.8M | Cityscapes mIoU 76.2% | SegFormer-B5: mIoU 82.4%, 84.7M (22배) |
+| instance | RTMDet-Ins-tiny | 5.6M | COCO mask AP 35.4 | YOLO26-N-Seg (AGPL), RF-DETR-Seg-N (33.6M), Mask2Former (비상업 가중치) |
 
-- 한계 1: 밤 성능 미검증. 밤 클립에서 하늘 일부를 vegetation 으로 분류
-- 한계 2: SegFormer 가중치와 Cityscapes 는 비상업 라이선스 → 제품화 시 교체 필요
+| 검출률 실측 (실제 앞 카메라 사진) | 낮 55ed3f9f | 밤 e39fe4a3 |
+|---|---|---|
+| SegFormer-B0, 사람 | 100% (65/65) | 95% (236/248) |
+| SegFormer-B0, 차 | 100% (624/624) | 95% (156/164) |
+| RTMDet-Ins-tiny | 미측정 | 미측정 |
+
+> 2절과 같은 판정 (높이 40 px 이상·40 m 이내 물체, box 영역의 15% 이상을 물체로 분류하면 검출). RTMDet은 서버 환경(mmdet)에서만 실행해 아직 측정하지 않음 → 서버 smoke 단계에서 같은 판정으로 측정
+
+- 밤 클립 reference 사진에서 하늘 일부를 vegetation으로 분류함
+- 평가의 자기참조: 2절 판별기와 입력 생성이 같은 SegFormer-B0 → 학습 모델이 B0가 잘 잡는 모양만 만들어도 누락률이 내려갈 수 있음. 최종 평가에는 입력과 다른 판별기 1종(COCO 학습 instance 모델)과 결과 그림 확인을 함께 씀 (6절)
+- 차량 추론 비용: latency 미측정. 파라미터 합 58.2M (SegFormer-B0 3.8M + RTMDet-Ins-tiny 5.6M + adapter 48.8M). 차량 인지 모델 출력을 대신 쓸 수 있는지는 미검토
+- 라이선스: SegFormer 가중치와 Cityscapes는 비상업 → 제품화 시 교체 필요
+
+### 3.3 선행 연구와 대안
+
+| 연구 | 추가 입력 (조건) | 우리와 차이 |
+|---|---|---|
+| InfiniCube, Cosmos-Transfer1 | 생성할 화면의 semantic map (3D 지도에서 렌더) | 3D 지도에서 빠진 물체는 semantic map에도 없음 |
+| GSFixer (3DGS 렌더 보정) | reference 이미지의 DINOv2 (자기지도 시각 특징)·VGGT (멀티뷰 3D 기하 특징) feature | class 라벨 없음. reference feature 추가로 복원 품질 개선 보고 (표 4) |
+
+- reference 이미지의 semantic map을 넣은 동일 선행 사례는 확인되지 않음 → 효과는 학습 실험으로 검증 필요
+- DINOv2 대신 semantic map을 고른 이유: 목표가 '차·사람' 누락이라 class 구분이 직접 필요한데 DINOv2 feature에는 class 이름이 없음. 크기도 작음 (SegFormer-B0 + RTMDet-Ins-tiny 9.4M vs DINOv2 ViT-S/14 21M·ViT-B/14 86M)
+- DINOv2의 장점은 라이선스 (Apache 2.0, 상업 가능). 밤 성능은 두 방식 모두 비교 안 함. semantic map 효과가 없으면 다음 후보
 
 ---
 
-## 4. 학습 방식
+## 4. 학습 계획
 
 ### 4.1 ArtiFixer 학습 순서 (HF model card, 논문 §5.1)
 
-| 학습 단계 | 출발 모델 | 하는 일 | 결과 (공개 가중치) | 차량 실시간 |
+| 학습 단계 | 초기 모델 | 내용 | 결과 (공개 가중치) | 생성 방식 |
 |---|---|---|---|---|
-| 1 | Wan2.1-1.3B (일반 영상 생성 모델) | 렌더 artifact 보정 학습. 영상 구간 전체를 한 번에 봄(bidirectional), 15,000 iteration | S1 = teacher, 50 step (artifixer-s1-1.3b) | 불가 |
-| 2 | S1 | 앞 프레임만 보고 이어서 생성하도록 변경(causal, diffusion forcing), 5,000 iteration | S2 (공개 안 됨) | — |
-| 3 | S2, teacher S1 | S1 결과를 4 step 으로 내도록 학습(DMD distillation), 2,000 iteration | S3, 4 step (artifixer-1.3b) | 가능 |
+| 1 | Wan2.1-1.3B (일반 영상 생성 모델) | 렌더 artifact 보정 학습, 15,000 iteration | S1 = teacher (artifixer-s1-1.3b) | 81 frame 전체를 양방향 참조(bidirectional), 50 step |
+| 2 | S1 | 앞 프레임만 보고 이어서 생성하도록 변경 (causal, diffusion forcing), 5,000 iteration | S2 (공개 안 됨) | causal |
+| 3 | S2, teacher S1 | S1 결과를 4 step으로 재현하도록 증류 (Self-Forcing 방식 DMD), 2,000 iteration | S3 (artifixer-1.3b) | causal, chunk 28 frame씩 4 step |
 
-- S1·S3 모두 1.3B. distillation 은 모델 크기가 아니라 생성 step 수를 줄임(50 → 4). 같은 장면 실측 S1 285 s, S3 59 s
-- 지금까지 본 ArtiFixer 결과(26-11-30 \~ 26-12-10)는 모두 S3
+- 논문 학습 규모 (§5.1): H100 128장, batch 128. 1·2·3단계 합계 약 15k GPU-hours (14B 모델). 1.3B 수치는 없음
+- S1·S3 모두 1.3B (실제 transformer 1.68B). 증류는 모델 크기가 아니라 생성 step 수를 줄임 (50 → 4)
+- 생성 속도: 논문 부록 C 표 7은 1.3B·GPU 1장·4 step 34.4 FPS (GPU 종류·해상도 미기재). 우리 측정 (RTX 4090, 1152×432, 81 frame 장면 1개, 모델 로드 제외)은 S1 50 step 285 s, S3 4 step 59 s (초당 1.4 frame). 차이 원인은 미확인
 
 ### 4.2 두 방식 비교
 
-| 항목 | ① S3 에서 시작 (Difix 방식) | ② S1 에서 시작 (ArtiFixer 공식 순서) |
+| 항목 | ① S3에서 시작 (Difix 방식) | ② S1에서 시작 (ArtiFixer 공식 순서) |
 |---|---|---|
-| 출발 가중치 | S3 (지금 쓰는 차량용 4 step 모델) | S1 (teacher, 50 step) |
-| 학습 방식 | 4 step 으로 끝까지 생성한 결과를 정답 사진과 비교 | 노이즈를 섞은 정답에서 노이즈를 한 번 걷어 내게 하고 정답과 비교 (공식 학습 코드) |
-| loss | L2 + LPIPS + Gram (Difix3D+ §4.1) | flow matching MSE |
-| 생성 방식 | 앞 프레임만 보고 28 frame 씩, 4 step (차량과 같음) | 81 frame 을 한 번에, 50 step |
-| 학습 결과 | 차량에서 바로 쓸 모델 | 효과 확인용. 차량용은 2·3단계 추가 학습 필요 (비용 미산정, 논문은 H100 128장) |
-| 비교 대상 | 공개 S3 | 공개 S1 |
-| 비교 대상 결과 | 있음: 2절 누락률이 S3 결과. 같은 실행에서 같은 설정(4 step, 시드 42)으로 다시 돌려 B 와 비교 | 없음: 26-12-10 은 화면 확인 1회뿐, 누락률 안 잼. 같은 실행의 평가 단계에서 공개 S1 과 B 를 같은 설정(50 step, CFG 1, 시드 42)으로 둘 다 돌림 |
-| 근거 | Difix3D+ §4.1: 1 step 증류 모델 SD-Turbo 에 reference 이미지 입력을 더해 바로 fine-tuning | ArtiFixer: opacity·camera ray 조건을 S1 에서 학습한 뒤 증류 |
-| 코드 | 새로 작성 필요 | 준비됨 (공식 학습 코드와 대조 완료) |
-| 위험 | 4 step 생성 품질 저하 가능 → validation 에서 4 step 출력을 같이 봐서 초반에 확인 | 적음 |
-| 학습 시간 | ② 의 약 2\~4배 (추정: sample 마다 4 step 생성 후 역전파) | 기준 |
+| 초기 가중치 | 공개 S3 (현재 차량용 4 step 모델) | 공개 S1 (teacher, 50 step) |
+| 학습 방식 | 공식 S3 추론 경로(KV cache, chunk 28 frame × 3, attention window 21 latent frame)를 학습 모드로 실행해 81 frame 전체를 4 step으로 생성하고 정답과 비교. 공식 DMD 학습 코드(`trainers/dmd.py`)의 Self-Forcing rollout 사용 | 노이즈가 추가된 latent에서 velocity를 1회 예측해 학습 (flow matching, 공식 학습 코드) |
+| 역전파 범위 | 4 step 중 chunk 공통으로 무작위 1 step(exit step)만 gradient, 앞 step은 no_grad. chunk 사이 K/V gradient 유지 (공식 기본). block마다 gradient checkpointing | 1회 예측 전체. block마다 gradient checkpointing |
+| loss | latent L2 (81 frame 전체) + 픽셀 L2·LPIPS·Gram (무작위 latent 1 frame = 4 frame만 VAE decode, Gram은 학습 20% 이후). 가중치 1:1:1:1 (Difix3D+ `train_difix.py` 기본값) | flow matching MSE |
+| 시간 일관성 | 픽셀 loss가 4 frame에만 걸려 frame 간 깜빡임·oversmoothing 위험 → latent L2를 81 frame 전체에 걸고, validation에서 4 step 영상을 frame 순서대로 확인 | 공식 학습과 같음 |
+| 생성 방식 | 앞 frame만 참조, 28 frame씩 4 step (차량과 같음) | 81 frame 동시, 50 step |
+| 비교 기준 (baseline) | 공개 S3. 동일 평가 파이프라인에서 같은 설정(4 step, 시드 42)으로 재추론 (2절 수치와 평가 코드 차이를 없애기 위함). DMD 모델이라 CFG 없음 | 공개 S1 (정량 누락률 미측정). 평가 단계에서 공개 S1과 학습 모델을 같은 설정(50 step, CFG 1, 시드 42)으로 함께 측정. 공식 기본 CFG 5는 고정 문장 조건을 증폭해 다른 거리를 그려서 CFG 1 사용 (26-12-10 확인) |
+| 학습 결과 | 차량에서 바로 쓸 모델 | 효과 확인용 S1. 차량용은 2·3단계 추가 학습 필요 |
+| 2·3단계 규모 | 없음 | 논문 §5.1: causal 5,000 + DMD 2,000 iteration, H100 128장. DMD는 generator·real score·fake score 3개 모델을 함께 올림. 공식 코드 있음, 1.3B 비용 미산정 |
+| 근거 | Difix3D+ §4.1: 1 step 증류 모델(SD-Turbo)에 reference 이미지 입력을 더해 바로 fine-tuning | ArtiFixer: opacity·camera ray 조건을 S1에서 학습한 뒤 증류 |
+| 코드 | 작성 완료 (26-12-11, `t_train_s3.py`, 공식 rollout 사용). 남은 작업 = 서버 스크립트 연결·4 step 평가 경로 | 준비됨 (공식 학습 코드와 대조 완료) |
+| 위험 | 4 step 생성 품질 저하 가능 → validation에서 4 step 출력을 함께 모니터링해 조기 감지 | 2·3단계 증류에서 효과 유지 여부 미확인 |
+| 학습 시간 (H100 SXM) | 13.7\~16.7 h (② × 1.37\~1.39, 아래 로컬 실측 비율) | 10\~12 h (bf16 이론 연산량 기준 추정) |
+| 학습 메모리 (추정) | 78\~90 GB → 94 GB 이상 GPU 필요 | 40\~46 GB |
 
-- Difix 는 이미지 1장을 1 step 으로 만드는 모델. S3 는 영상을 4 step 으로 만들어서 같은 방식을 쓰면 메모리·시간이 더 듦 → 코드 작성 후 이 컴퓨터에서 실측 필요
-- ② 는 실시간이 아닌 S1 끼리 비교. 효과가 나와도 차량용 모델에서의 효과는 2·3단계 학습 뒤 다시 확인해야 함
-- 추천: ① (목표가 차량용 화면). 4 step 생성 품질이 망가지면 ② 로 전환
+- ②는 50 step teacher(S1)에서 효과가 나와도 2·3단계(causal·4 step 증류)에서 효과가 유지되는지 차량용 모델에서 다시 확인해야 함
+- 추천: ① (목표가 차량용 화면). 4 step 생성 품질이 크게 저하되면 ②로 전환
 
-### 4.3 공통 설정
+로컬 실측 (26-12-11, RTX 5070 Ti 16 GB). 81 frame·1152×432는 ①·② 모두 16 GB를 넘어, chunk 수와 화면 크기를 나눠 측정
 
-| 항목 | 내용 |
-|---|---|
-| 학습 범위 | transformer 전체 + adapter. AdamW, lr 1e-5 (② 는 논문 §5.1 과 같음, ① 은 시험 후 조정) |
-| 데이터 | PhysicalAI-AV train split 400 클립 × 구간 2개. 구간 = 81 frame, 1152×432 |
-| 입력 | 앞 카메라 위치 렌더. 차 밖 시점 렌더와 같은 번짐·구멍을 넣음 |
-| 정답 | 실제 앞 카메라 사진 |
-| batch × step | 8 × 750 = 6,000 sample |
-| validation | 학습에 안 쓴 16 장면, 125 step 마다 |
-| 평가 | 2절 장면 8개(낮·밤 × 앞·뒤·옆·위), 출발 모델과 비교 |
-| 메모리 | ② 추정 45\~55 GB → GPU 메모리 80 GB 이상 필요. ① 은 더 큼(미측정) |
+| 조건 | ② 표본당 | ① 표본당 | ① / ② |
+|---|---:|---:|---:|
+| 25 frame (chunk 1개), 1152×432 | 13.6 s | 18.9 s (rollout·역전파 16.8 s + 픽셀 loss 2.2 s) | 1.39 |
+| 81 frame (chunk 3개), 512×192 | 5.4 s | 7.5 s | 1.37 |
 
-- 참고: 논문 S1 은 batch 128 × 15,000 step(H100 128장), GSFixer 는 batch 8 × 10,000 step
+> 무작위 가중치, bf16, weight gradient는 계산 후 버림 (optimizer 없음). ① 시간 = exit step 1\~4 평균. 원 해상도 픽셀 loss는 VAE decode 단독으로 16 GB를 넘어, 640×240·512×192 측정값을 화소 수에 비례해 늘린 값. 더하기 확인 (25 frame, 512×192): 픽셀 loss 켬 3.2 s ≈ 끔 2.8 s + 픽셀 loss 단독 0.37 s. 실제 공개 S3 가중치로 다시 잰 표본은 시간·메모리 같음, adapter gradient 0이 아님 (1.3e-2\~1.0)
+
+> 메모리 추정: 로컬 최대 메모리 (① 25 frame 원 해상도 13.3 GB, 81 frame 512×192 픽셀 loss 끔 12.1 GB·켬 13.4 GB, VAE decode 단독 6.8 GB)를 화소 수에 비례해 늘린 뒤, bf16 가중치 3.5 GB 대신 fp32 가중치·gradient·AdamW 27.6 GB (16 B/param)를 더함. 서버는 fp32 가중치라 activation이 커질 수 있어 상단 +15%
+
+- 실제 S3 출력의 loss 항별 크기 (81 frame, 512×192, 표본 4개): latent L2 0.18\~0.33, 픽셀 L2 0.04\~0.07, LPIPS 0.50\~0.66, Gram 4.9\~13.3. Gram이 합의 약 90%. Difix3D+ 기본값 (가중치 1:1:1, crop 400, 학습 20% 이후 Gram)과 같은 구성이라 그대로 두고, validation에서 항별 loss를 함께 기록
+
+### 4.3 학습 설정
+
+| 항목 | 내용 | 근거 |
+|---|---|---|
+| 학습 범위 | transformer 전체 + adapter, AdamW | |
+| lr | ① 5e-6, ② 1e-5 | ① Difix3D+ `train_difix.py` 기본값, ② 논문 §5.1 S1 |
+| 데이터 | PhysicalAI-AV train split 667 클립 전체 × 구간 최대 2개 = 최대 1,334 장면 (구간 = 81 frame, 1152×432). 장면당 반복 4.5회 이상 | 400 클립이면 800 장면·7.5회. pitch 9.5° 초과 등 제외 장면 수는 데이터 생성 시 확정 |
+| 낮·밤, 보행자 포함 비율 | 미확인 → 데이터 생성 시 집계해 보고 | 밤 판정 = 화면 위 15% 평균 밝기 0.3 미만 (3.1 입력 열화 생성과 같은 규칙) |
+| 입력 / 정답 | 앞 카메라 위치 렌더 (3.1 열화 적용) / 실제 앞 카메라 사진 | |
+| batch × step | 4 × 1,500 = 6,000 sample (gradient accumulation 4, sample당 시간 같음) | ControlNet Fig. 4: zero-init 조건은 학습 중 어느 시점에 갑자기 반영됨(예: 6,133 step). step 수를 늘려 반영 전에 끝날 위험을 줄임. 1,500 step에서도 반영 안 될 수 있음 → validation의 sem 있음/없음 차이로 확인 |
+| semantic map dropout | 10% (sample마다 semantic map만 제거) | InstructPix2Pix §3.2.1 condition dropout. 같은 모델로 sem 있음/없음 비교 가능 |
+| validation | 학습에 미포함된 16개 장면, 250 step마다 (7회) | 기존 125 step × 750 step과 같은 횟수 |
+| 평가 | 2절 장면 8개. 공개 모델 + 학습 모델(sem 있음) + 학습 모델(sem 없음) = 3회 | |
+| 학습 메모리 (추정) | ① 78\~90 GB, ② 40\~46 GB | 4.2 로컬 실측에서 외삽 |
+
+- 6,000 sample은 논문 S1(batch 128 × 15,000 step = 192만 sample)의 0.3%. 사전학습 모델 위에 조건 하나를 더하는 fine-tuning이라 이 규모로 효과 유무를 1차 확인
+- sem 없음 비교는 같은 모델에서 semantic map만 끈 것이라, PhysicalAI-AV 도메인 fine-tuning 효과와 semantic map 효과가 완전히 분리되지 않음. semantic map 없이 같은 데이터로 학습한 대조군은 효과가 확인된 뒤 실행 (26-12-10 결정). 이를 위해 학습 데이터 목록·시드·설정을 저장
 
 ---
 
-## 5. GPU 별 예상 시간·비용
+## 5. GPU·비용·일정
 
-vast.ai 26-12-11 조회 최저가, GPU 1장
+vast.ai 26-12-11 23:01 조회 최저가, GPU 1장
 
-| GPU | 메모리 | $/h | 매물 수 | 속도 (H100 = 1) | ① S3 에서 시작 | ② S1 에서 시작 |
-|---|---|---|---|---|---|---|
-| B200 | 179 GB | 7.50 | 3 | 1.5\~2.0 | 14\~38 h · $103\~284 | 9\~14 h · $68\~106 |
-| H100 SXM | 80 GB | 3.00 | 5 | 1 | 26\~56 h · $78\~168 | 17\~21 h · $50\~62 |
-| H200 NVL | 140 GB | 3.47 | 10 | 0.85\~1.0 | 26\~66 h · $90\~228 | 17\~24 h · $57\~83 |
-| RTX PRO 6000 | 96 GB | 1.33 | 18 | 0.5\~0.6 | 42\~111 h · $56\~147 | 27\~40 h · $35\~53 |
-| A100 | 80 GB | 1.07 | 8 | 0.35\~0.4 | 63\~157 h · $67\~168 | 39\~56 h · $42\~60 |
+| GPU | 메모리 | $/h | 가용 인스턴스 수 | 속도 (H100 SXM = 1) | ① S3 시작 (시간 · 비용) | ② S1 시작 (시간 · 비용) |
+|---|---|---:|---:|---|---|---|
+| B200 | 179 GB | 9.63 | 2 | 1.5\~2.0 | 11\~17 h · $106\~168 | 10\~15 h · $94\~146 |
+| H200 NVL | 140 GB | 3.47 | 9 | 0.85\~1.0 | 20\~30 h · $71\~103 | 18\~26 h · $63\~89 |
+| H100 NVL | 94 GB | 3.20 | 4 | 0.85\~0.95 | 21\~30 h · $69\~95 (메모리 여유 4\~16 GB) | 19\~26 h · $61\~82 |
+| H100 SXM | 80 GB | 3.81 | 3 | 1 | 메모리 부족 | 18\~22 h · $69\~84 |
+| RTX PRO 6000 | 96 GB | 1.33 | 17 | 0.5\~0.6 | 33\~49 h · $44\~66 (메모리 여유 6\~18 GB) | 29\~43 h · $39\~57 |
+| A100 SXM4 | 80 GB | 1.06 | 7 | 0.35\~0.4 | 메모리 부족 | 43\~60 h · $45\~64 |
 
-```예상 시간 = 설치 1.5 h + GPU 작업 ÷ 속도. ② GPU 작업 = 데이터 생성 3~5 h + 학습 10~12 h + validation 1 h + 평가 1 h(공개 S1 과 B 둘 다) (H100 기준 15~19 h). ① 은 학습 20~48 h(② 의 2~4배), 평가 0.5 h(공개 S3 와 B 둘 다, S3 가 빠름)로 잡음(H100 기준 24.5~54.5 h). 속도는 bf16 연산 사양으로 잡은 추정```
+> 예상 시간 = 설치 1.5 h + GPU 작업 ÷ 속도. H100 SXM 기준 GPU 작업: ② = 데이터 생성 4.3\~6.3 h (400 클립 3\~5 h + 667 클립 추가분 1.3 h) + 학습 10\~12 h + validation 1 h + 평가 1.25 h (3회) = 16.6\~20.6 h. ① = 데이터 생성 같음 + 학습 13.7\~16.7 h (4.2 실측 비율) + validation 0.2 h (4 step, RTX 4090 추론 시간 비 59/285) + 평가 0.75 h (3회) = 19.0\~23.9 h. 속도는 bf16 이론 연산량 (TFLOPS) 기준 추정. 조회 조건 = 대여 스크립트 조건 (디스크 450 GB, RAM 64 GB, 내려받기 500 Mbps 이상 등)
 
-- ① 은 실측 전이라 범위가 넓음. 코드 작성 후 이 컴퓨터에서 학습 1 step 시간과 메모리를 재서 좁힘. 메모리가 80 GB 를 넘으면 H100·A100 은 못 씀
-- 제외: H200·H100 NVL·H100 PCIe 는 H100 SXM 보다 비싸거나 느림. L40S($0.76)·RTX 6000 Ada($0.53)는 메모리 48 GB 로 부족
-- 가격은 매일 바뀜: H100 SXM 최저가 26-12-10 $2.40 → 26-12-11 $3.00
-- 시작 직후 실제 속도를 재서 예상 시간을 다시 계산. 정한 상한을 넘으면 학습 전에 중단
-
----
-
-## 6. 검토 후 변경 제안 (두 방식 공통)
-
-| 제안 | 이유 | 추가 시간 |
-|---|---|---|
-| step 750 → 1,500 (batch 8 → 4) | ControlNet Fig. 4: zero-init 조건은 학습 중 어느 순간 갑자기 반영되기 시작하고, 보통 10,000 step 안(예: 6,133 step). 750 step 은 반영 전에 끝날 수 있음 | 없음 (sample 수 같음) |
-| semantic map 만 10 % 확률로 빼고 학습 | 같은 모델에서 semantic map 있음/없음 비교가 가능해짐 → semantic map 효과를 따로 확인. InstructPix2Pix §3.2.1 방식 | 평가 약 25분 (② H100 기준) |
-| 클립 400 → 667 | 장면당 반복 횟수 7.9 → 4.7회 | 데이터 생성 약 1.3 h (H100 기준) |
-
-- ② 는 코드 준비됨(설정값만 변경). ① 은 새 코드에 같이 넣음
+- 메모리: ① 추정 78\~90 GB → 80 GB GPU (H100 SXM·A100) 제외. ② 추정 40\~46 GB → 80 GB GPU 가능
+- 제외: H200 SXM·H100 PCIe·RTX PRO 6000 Server·A100 PCIe는 같은 계열보다 비싸거나 느림. 메모리 48 GB 이하 GPU는 메모리 부족. 단가는 조회 시점마다 바뀜 (H100 SXM 최저가 같은 날 22:12 $1.73 → 23:01 $3.81)
+- 예산 상한: 대여 스크립트가 반납 시간 (TIMER_H), 서버 시험 학습 속도로 계산한 학습 예상 시간 상한 (TRAIN_MAX_H), 최고 단가 (MAXDPH)를 넘으면 본 학습 전에 중단·반납. 서버 시험 학습에서 실제 메모리·속도를 다시 측정. 값은 6절 7번
+- 일정: ① 학습 코드 작성·로컬 실측 완료 (26-12-11). 남은 작업 = 서버 스크립트에 ① 학습 단계·4 step 평가 경로 연결, 대여 스크립트 기본값 (GPU·상한·validation 250 step·dropout) 수정, 약 1일 (추정)
+- vast.ai 위험: on-demand 대여 (입찰 대여와 달리 선점 없음). 데이터는 서버가 HF에서 직접 받음 (로컬 업로드 약 0.94 GB). 학습 상태 (약 20 GB)는 125 step마다 서버 디스크에만 저장 → 호스트 장애 대비로 500 step마다 내보낸 가중치를 로컬로 복사하는 단계 추가 제안
 
 ---
 
-## 7. 결정 필요
+## 6. 결정 필요·성공 기준
 
-| 번호 | 항목 | 추천 |
-|---|---|---|
-| 1 | 학습 진행 | 진행 |
-| 2 | 학습 방식 | ① S3 에서 시작. 4 step 생성 품질이 망가지면 ② |
-| 3 | GPU | ① 은 코드 작성 후 메모리·속도 실측해서 결정. ② 면 RTX PRO 6000 (비용 최저, 매물 18개) |
-| 4 | step 1,500 (batch 4) | 변경 |
-| 5 | semantic map 10 % 빼고 학습 | 적용 |
-| 6 | 클립 667 | 적용 |
+| 번호 | 결정 항목 | 선택지 | 추천 |
+|---|---|---|---|
+| 1 | 학습 진행 | 진행 / 보류 | 진행 |
+| 2 | 학습 방식 | ① S3에서 시작 / ② S1에서 시작 | ① (4 step 생성 품질이 크게 저하되면 ②) |
+| 3 | GPU | ①: H200 NVL / H100 NVL / RTX PRO 6000 (94 GB 이상). ②: 80 GB 이상 전부 | ① H200 NVL (메모리 여유 50 GB 이상, 가용 9개, 20\~30 h · $71\~103). 최저가는 RTX PRO 6000 (33\~49 h · $44\~66, 여유 6\~18 GB) |
+| 4 | 학습 길이 | batch 8 × 750 step / batch 4 × 1,500 step (둘 다 6,000 sample) | batch 4 × 1,500 step |
+| 5 | semantic map dropout | 없음 / 10% | 10% |
+| 6 | 클립 수 | 400 / 667 | 667 |
+| 7 | 예산 상한 | 반납 시간 · 학습 예상 시간 상한 · 최고 단가 | ① H200 NVL 기준 36 h · 24 h · $4.0/h → 최대 $144 (예상 상단 × 1.2) |
 
-성공 기준(제안): 출발 모델 대비 (① 은 S3, ② 는 S1)
+### 성공 기준 (PoC)
+
+공개 모델 대비 (① S3, ② S1), 앞 카메라 위치는 leakage 3 frame 제외
 
 | 지표 | 기준 |
 |---|---|
-| 사람·차 누락률 (앞 카메라 위치) | 10 %p 이상 감소 |
-| 사람·차 누락률 (차 뒤·옆·위) | 감소 |
-| 없는 사람·차 생성 | 증가 없음 |
-| PSNR (앞 카메라 위치) | 하락 없음 |
-| semantic map 을 뺀 같은 모델 대비 | 누락률이 더 낮아야 semantic map 효과로 판단 |
+| 사람·차 누락률 (앞 카메라 위치) | 10%p 이상 감소 |
+| 사람·차 누락률 (차 뒤·옆·위) | 5%p 이상 감소 + 그림 확인 (판별 정확도 미검증) |
+| 오생성 (2절 정의) | 증가 없음 |
+| 화질 (앞 카메라 위치) | PSNR 하락 0.3 dB 이내, LPIPS 악화 없음 |
+| semantic map을 끈 같은 모델 대비 | 누락률이 더 낮음 |
+| 판별기 교차 확인 | SegFormer-B0 외 판별기(COCO instance segmentation 모델)에서도 같은 방향 |
+
+- 이번 학습은 semantic map 효과의 1차 확인(PoC). 기준을 넘어도 앞 카메라 위치 사람 누락률은 32\~74% 수준이라 1단계 목표(Tesla FSD v14 수준 인식) 완료가 아님
