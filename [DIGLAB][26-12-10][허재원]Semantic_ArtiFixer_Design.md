@@ -96,8 +96,9 @@
 ## 4. 학습 계획
 
 ArtiFixer에는 모델이 두 개 있음
+
 - **S1 (teacher)**: 50 step으로 화면을 만드는 모델. S3를 만들 때 기준으로 씀. 느림 (81 frame에 285 s)
-- **S3 (student)**: S1을 4 step으로 줄인 모델(distillation). ArtiFixer 논문이 실제로 쓰는 모델이고, 지금 Reality View에서도 사용 (59 s)
+- **S3 (student)**: S1을 4 step으로 줄인 모델(distillation). 지금 Reality View에서도 사용 (59 s)
 
 semantic map을 어느 모델에 학습시킬지 두 가지 방법이 있음
 
@@ -105,7 +106,7 @@ semantic map을 어느 모델에 학습시킬지 두 가지 방법이 있음
 |---|---|---|
 | 방법 | **Difix3D+ 방식**: 이미 줄인 S3에서 시작해 결과와 정답 사진의 차이를 줄이도록 바로 학습. Difix3D+(NVIDIA, CVPR 2025)도 줄인 1 step 모델(SD-Turbo)을 이렇게 학습함 | **ArtiFixer 공식 순서**: S1 학습 → S2(이어서 만드는 방식으로 학습) → S3(4 step으로 distillation) |
 | 좋은 점 | 2절에서 누락률을 잰 모델과 같아 학습 전·후 비교가 바로 됨. 학습 한 번으로 끝나고 평가가 약 5배 빠름 | 공식 방법 그대로 |
-| 확인할 점 | Difix3D+는 1 step 이미지 모델 → 4 step 영상 모델에서도 되는지 학습 중 화질로 확인 (크게 떨어지면 ②로 전환) | S1 뒤에 S2·S3 학습이 더 필요 |
+| 확인할 점 | Difix3D+는 1 step 이미지 모델 → Artifixer(4 step 영상 모델)에서도 되는지 학습 중 화질로 확인 필요(크게 떨어지면 ②로 전환) | S1 뒤에 S2·S3 학습이 더 필요 |
 | 필요 GPU 메모리 | 94 GB 이상 | 80 GB도 가능 |
 
 - **학습 데이터**: PhysicalAI-AV 주행 클립 667개. 정답 = 실제 앞 카메라 사진
