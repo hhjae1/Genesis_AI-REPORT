@@ -49,6 +49,14 @@
 
 - 분홍 테두리 = 추가하는 부분. reference 이미지의 semantic map을 adapter로 변환해 ArtiFixer가 reference 이미지를 읽는 입력에 더함. 나머지 구조는 그대로
 
+| SimpleAdapter | 내용 |
+|---|---|
+| 출처 | Wan-Fun(Wan2.1 기반 영상 생성 코드)이 카메라 조건을 넣을 때 쓰는 adapter와 같은 구조 |
+| 입력 → 출력 | reference 이미지 1장의 semantic map 10채널(9종 + 경계), 1152×432 → 72×27 token. ArtiFixer의 reference token과 같은 격자라 칸마다 그대로 더함 |
+| 구조 | 16×16 픽셀을 한 칸으로 모으는 conv → 잔차 블록 1개 → Linear. 12장은 장마다 따로 처리 |
+| 시작 상태 | 끝 Linear를 0으로 초기화 → 학습 시작 시 출력이 기존 ArtiFixer와 같고, 학습하면서 semantic map 반영이 커짐 |
+| 크기·시간 | 48.8M. reference 12장이 바뀔 때만 1회 계산, 12장에 32 ms (RTX 5070 Ti) |
+
 | 역할 | 모델 | 하는 일 |
 |---|---|---|
 | 종류 표시 (semantic) | SegFormer-B0 (NVIDIA 공개) | 화면 전체 픽셀을 9종으로 표시: 도로 / 인도 / 건물(벽·울타리 포함) / 기둥 / 신호등·표지판 / 나무·풀 / 사람(자전거·오토바이 탄 사람 포함) / 차(트럭·버스 포함) / 하늘. 실제 앞 카메라 사진에서 사람·차 검출률 낮 100%, 밤 95% |
