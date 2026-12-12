@@ -96,8 +96,8 @@
 ## 4. 학습 계획
 
 ArtiFixer에는 모델이 두 개 있음
-- **S1 (teacher)**: 원래 모델. 느림 (81 frame에 285 s)
-- **S3 (student)**: S1을 빠르게 줄인 모델(distillation). 지금 Reality View에서 쓰는 모델 (59 s)
+- **S1 (teacher)**: 50 step으로 화면을 만드는 모델. S3를 만들 때 기준으로 씀. 느림 (81 frame에 285 s)
+- **S3 (student)**: S1을 4 step으로 줄인 모델(distillation). ArtiFixer 논문이 실제로 쓰는 모델이고, 지금 Reality View에서도 사용 (59 s)
 
 semantic map을 어느 모델에 학습시킬지 두 가지 방법이 있음
 
