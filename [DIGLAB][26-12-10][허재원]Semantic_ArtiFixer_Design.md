@@ -64,17 +64,16 @@
 
 - 9종이 모두 입력되지만 평가는 사람·차 누락만 셈 (지금 문제가 사람·차 누락이라서). 9종 밖의 물체(라바콘, 동물 등)는 가장 비슷한 종류로 표시됨
 
-**실제 입력 영상** (앞 카메라 20 s, 학습 입력과 같은 변환·규칙). 썸네일을 누르면 영상으로 이동
-- 위 = 실제 사진, 가운데 = semantic map 9종, 아래 = 9종 + instance 경계(흰 선)
+**실제 주행 영상 → semantic map 변환** (앞 카메라 20 s, 프레임마다 변환, 학습 입력과 같은 규칙)
+- 왼쪽 = 실제 주행 영상, 오른쪽 = ArtiFixer에 들어가는 semantic map (9종 + instance 경계 흰 선). 위 = 낮, 아래 = 밤
 - 색: 도로 보라 / 인도 분홍 / 건물 짙은 회색 / 기둥 밝은 회색 / 신호등·표지판 주황 / 나무·풀 초록 / 사람 빨강 / 차 남색 / 하늘 파랑
 - 밤에는 하늘 일부를 건물·나무로 표시함. 낮에는 자차 보닛에도 instance 경계가 그려짐
 
-| 낮 (55ed3f9f) | 밤 (e39fe4a3) |
-|---|---|
-| [![](images_jw/thumb_rv_semmap_55ed3f9f.jpg)](video_jw/rv_semmap_55ed3f9f.mp4) | [![](images_jw/thumb_rv_semmap_e39fe4a3.jpg)](video_jw/rv_semmap_e39fe4a3.mp4) |
-| ![](images_jw/rv_inst_split_path_55ed3f9f.png) | ![](images_jw/rv_inst_split_path_e39fe4a3.png) |
+![](images_jw/rv_semmap_55ed3f9f.webp)
 
-- 아래 = 자차 경로 (속도별 색, km/h)
+![](images_jw/rv_semmap_e39fe4a3.webp)
+
+- 원본 해상도 영상: [낮](video_jw/rv_semmap_55ed3f9f.mp4) · [밤](video_jw/rv_semmap_e39fe4a3.mp4)
 
 **붙은 차 분리 검증** (주행 클립 2개 전체, 카메라 6대 × 20 s)
 - SegFormer-B0만 쓰면 맞닿은 차 쌍의 **99%(낮)·94%(밤)가 한 덩어리 → instance 경계를 더하면 그중 90%·95% 분리**
